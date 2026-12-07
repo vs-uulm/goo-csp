@@ -41,6 +41,12 @@ Run CSP segmentation followed by Field Type Recognition (FTR) clustering and opt
 uv run scripts/csp_eval.py -f -p contrib/nemesys/data/maxdiff-fromOrig/ntp_SMIA-20111010_maxdiff-100.pcap
 ```
 
+By default, 1st-level and recursive CSP (Algorithm 3) use `BIDEracker`. To run Goo et al.'s original Algorithm 1 miner (`-g` / `--by-goo`) and/or 2nd-level CSP + Algorithm 4 additional field extraction (`-a` / `--additional-fields`):
+
+```bash
+uv run scripts/csp_eval.py -g -a contrib/nemesys/data/maxdiff-fromOrig/ntp_SMIA-20111010_maxdiff-100.pcap
+```
+
 Use `-o <dir>` to direct report output to a custom directory instead of `reports/<trace>`.
 
 ## Batch Evaluation & Dashboard

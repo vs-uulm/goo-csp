@@ -117,6 +117,56 @@ class TestCspEvalE2E:
         assert res.returncode != 0
         assert "Invalid --min-support" in res.stderr
 
+    def test_csp_eval_by_goo_and_additional_fields(self, tmp_path):
+        """Test ``--by-goo`` (Algorithm 1) and ``--additional-fields`` (2nd CSP + Algorithm 4)."""
+        goo_dir = tmp_path / "goo_only"
+        res_goo = run_script("csp_eval.py", [TRACE_DNS_2, "--by-goo", "-o", str(goo_dir)])
+        assert res_goo.returncode == 0, f"STDOUT:\n{res_goo.stdout}\nSTDERR:\n{res_goo.stderr}"
+        assert "Algorithm 1 (by_goo)" in res_goo.stdout
+        goo_reports = list(goo_dir.glob("csp-goo-messageformat_s0.6_*"))
+        assert len(goo_reports) == 1
+        assert (goo_reports[0] / "ScoreStatistics.csv").is_file()
+
+        alg4_dir = tmp_path / "alg4_only"
+        res_alg4 = run_script(
+            "csp_eval.py", [TRACE_DNS_2, "--additional-fields", "-o", str(alg4_dir)]
+        )
+        assert res_alg4.returncode == 0, f"STDOUT:\n{res_alg4.stdout}\nSTDERR:\n{res_alg4.stderr}"
+        assert "2nd CSP + Algorithm 4" in res_alg4.stdout
+        alg4_reports = list(alg4_dir.glob("csp-alg4-messageformat_s0.6_*"))
+        assert len(alg4_reports) == 1
+        assert (alg4_reports[0] / "ScoreStatistics.csv").is_file()
+
+        both_dir = tmp_path / "goo_alg4"
+        res_both = run_script(
+            "csp_eval.py",
+            [
+                TRACE_DNS_2,
+                "-g",
+                "-a",
+                "--gap-var-threshold",
+                "4000",
+                "--df-max-len-threshold",
+                "20",
+                "-o",
+                str(both_dir),
+            ],
+        )
+        assert res_both.returncode == 0, f"STDOUT:\n{res_both.stdout}\nSTDERR:\n{res_both.stderr}"
+        both_reports = list(both_dir.glob("csp-goo-alg4-messageformat_s0.6_*"))
+        assert len(both_reports) == 1
+        assert (both_reports[0] / "ScoreStatistics.csv").is_file()
+
+    def test_csp_eval_invalid_alg4_thresholds(self):
+        """Test error exit on invalid Algorithm 4 thresholds."""
+        res_var = run_script("csp_eval.py", [TRACE_DNS_2, "--gap-var-threshold", "-1"])
+        assert res_var.returncode != 0
+        assert "Invalid --gap-var-threshold" in res_var.stderr
+
+        res_len = run_script("csp_eval.py", [TRACE_DNS_2, "--df-max-len-threshold", "0"])
+        assert res_len.returncode != 0
+        assert "Invalid --df-max-len-threshold" in res_len.stderr
+
 
 class TestCspBatchScriptsE2E:
     """End-to-end tests for batch scripts, report combining, and HTML overview generation."""
