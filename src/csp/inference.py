@@ -245,6 +245,8 @@ class CSP:
         return [
             HashableTruncatedByteSequence(
                 seq.sequence[offset:depth],
+                # Preserve parent sequence hash (rather than a slice-dependent hash) so
+                # truncated occurrences still map back to the original message.
                 hash(seq),
                 offset + seq.offset if isinstance(seq, HashableTruncatedByteSequence) else offset,
             )
@@ -294,6 +296,8 @@ class CSP:
                 continue
 
             msg_len = len(msg.data)
+            # Lookup mixes AbstractMessage and HashableByteSequence keys; this works due to
+            # the custom __eq__ and __hash__ implementation in HashableByteSequence.
             raw_boundaries = off_lists[msg] if msg in off_lists else []
             boundary_list = [b for b in raw_boundaries if 0 <= b <= msg_len]
             # Add start and end of message if not already contained in offsets
@@ -305,6 +309,8 @@ class CSP:
             analyzer = MessageAnalyzer.find_existing_analysis(Value, MessageAnalyzer.U_BYTE, msg)
             seg_list.append(
                 [
+                    # Emit plain MessageSegment (not TypedSegment with SF(v)/DF(v) labels)
+                    # so CSP-inferred segments are clustered cleanly in downstream FTR.
                     MessageSegment(analyzer, start, end - start)
                     for start, end in zip(boundary_list[:-1], boundary_list[1:])
                     if end > start

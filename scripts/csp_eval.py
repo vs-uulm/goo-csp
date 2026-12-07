@@ -72,6 +72,7 @@ def resolve_min_supports(
     min_support: Optional[float] = None,
 ) -> Tuple[float, ...]:
     """Resolve the sequence of ``min_support`` values to evaluate."""
+    # Iterate values for min_support and calculate the FMS for each to find an optimum.
     if iterate_min_support:
         return ITERATE_MIN_SUPPORTS
     if min_support is not None:
@@ -195,6 +196,7 @@ def run_field_type_recognition(
     )
 
     ft_clusters = {ftc.fieldtype: ftc.base_segments for ftc in f_type_templates}
+    # ft_clusters values contain mixed lists of MessageSegment and Template instances
     ft_clusters["Noise"] = cauldron.noise
 
     # Report: write cluster elements to CSV
@@ -213,6 +215,7 @@ def run_field_type_recognition(
     indiv_report = IndividualClusterReport(
         elements_report.groundtruth, filechecker, reportPath=ftr_dir
     )
+    # Add column $d_max$ to report
     clu_dists = {
         lab: clusterer.distance_calculator.distances_subset(clu)
         for lab, clu in ft_clusters.items()
@@ -225,6 +228,7 @@ def run_field_type_recognition(
     cluster_stats = indiv_report.precision_recall_list
 
     if with_plots:
+        # Distance topology plot
         topoplot = SegmentTopology(cluster_stats, f_type_templates, cauldron.noise, dc)
         topoplot.write_figure(
             specimens, inference_params, elements_report, filechecker, output_dir=ftr_dir
