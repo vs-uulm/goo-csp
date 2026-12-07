@@ -52,3 +52,7 @@ See [batch/README.md](batch/README.md) for batch FMS and FTR evaluation scripts 
 ```bash
 uv run pytest
 ```
+
+## License
+
+This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
