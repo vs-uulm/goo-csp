@@ -1,5 +1,10 @@
-__pycache__
-reports/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+.venv/
+/cache/
+/reports/
 workspace.xml
 usage.statistics.xml
 shelf/

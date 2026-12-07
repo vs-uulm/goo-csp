@@ -1,0 +1,67 @@
+# Batches
+
+Definition of the batch evaluation run configurations for Contiguous Sequential Pattern (CSP) Format Match Score (FMS) and Field Type Recognition (FTR) evaluation.
+
+## Usage
+
+Run the batch evaluation scripts from the project root directory:
+
+### Format Match Score (FMS) Evaluation
+```bash
+# Run with default configuration (batch/configs/default.env)
+batch/eval-csp-fms.sh
+
+# Or specify a specific experiment configuration:
+batch/eval-csp-fms.sh batch/configs/woot2018-maxdiff100.env
+batch/eval-csp-fms.sh batch/configs/woot2018-maxdiff1000.env
+batch/eval-csp-fms.sh batch/configs/woot2018-maxdiff-all.env
+batch/eval-csp-fms.sh batch/configs/set2025-maxdiff100.env
+batch/eval-csp-fms.sh batch/configs/test-ntp-single.env
+
+# Preview execution matrix without executing (dry-run):
+batch/eval-csp-fms.sh -n batch/configs/woot2018-maxdiff100.env
+
+# Set concurrency limit explicitly:
+batch/eval-csp-fms.sh -j 8 batch/configs/woot2018-maxdiff100.env
+```
+
+### Field Type Recognition (FTR) Evaluation
+```bash
+# Run with default configuration (batch/configs/default.env)
+batch/eval-csp-ftr.sh
+
+# Or specify a specific experiment configuration:
+batch/eval-csp-ftr.sh batch/configs/woot2018-maxdiff100.env
+batch/eval-csp-ftr.sh batch/configs/test-ntp-single.env
+
+# Preview execution matrix without executing (dry-run):
+batch/eval-csp-ftr.sh -n batch/configs/woot2018-maxdiff100.env
+```
+
+## CLI Options
+
+- `-n`, `--dry-run`: Preview planned execution matrix, detected protocol layers, and target log paths without running jobs.
+- `-j <N>`, `--jobs <N>`: Set maximum concurrent background jobs (defaults to `nproc` or 4).
+- `-c <FILE>`, `--config <FILE>`: Path to `.env` configuration file.
+- `-h`, `--help`: Display usage information and list available `.env` profiles.
+
+## Available Configurations (`batch/configs/`)
+
+- [`default.env`](configs/default.env): Baseline evaluation run on WOOT maxdiff-100 traces.
+- [`woot2018-maxdiff100.env`](configs/woot2018-maxdiff100.env): WOOT 2018 evaluation on maxdiff-100 traces.
+- [`woot2018-maxdiff1000.env`](configs/woot2018-maxdiff1000.env): WOOT 2018 evaluation on maxdiff-1000 traces.
+- [`woot2018-maxdiff-all.env`](configs/woot2018-maxdiff-all.env): WOOT 2018 evaluation on all maxdiff traces (`*-100` and `*-1000`).
+- [`set2025-maxdiff100.env`](configs/set2025-maxdiff100.env): 2025 dataset evaluation on `-100` traces (`.pcap` and `.pcapng`).
+- [`set2025-maxdiff1000.env`](configs/set2025-maxdiff1000.env): 2025 dataset evaluation on `-1000` traces.
+- [`test-ntp-single.env`](configs/test-ntp-single.env): Fast single-trace test configuration.
+
+## Provenance, Consolidation & Interactive Overview (`reports/index.html`)
+
+- **Reproducibility**: When batch scripts execute, they copy the active `.env` file into the generated report folder as `experiment.env` and record provenance in `run-metadata.md`.
+- **Differentiated Logs**: Each trace logs to a dedicated file named `${trace}.log` inside the report folder, starting with an execution metadata header.
+- **Per-Trace Directory Layout**: Matching `contrib/nemesys`, batch runs write into `reports/<batch>/<trace>/<run>/` and automatically run `contrib/nemesys/batch/combine-reports.py` (`ScoreStatistics-combined.xls` for FMS; `scoreTable.csv` and combined segment cluster CSVs for FTR).
+- **Interactive HTML Dashboard**: Batch runs automatically refresh `reports/index.html` via [`batch/report-overview.py`](report-overview.py) (which delegates to `contrib/nemesys/batch/report-overview.py`). You can also regenerate or serve it manually:
+  ```bash
+  uv run python batch/report-overview.py
+  uv run python batch/report-overview.py --serve --open
+  ```

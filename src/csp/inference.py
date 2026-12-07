@@ -1,230 +1,313 @@
-from typing import List, Sequence, Tuple, Dict, Iterable, ItemsView, Union
-import logging
-from itertools import groupby, product, chain, combinations
-from collections import Counter, defaultdict
-from dataclasses import dataclass
-import numpy
-from netzob.Model.Vocabulary.Messages.AbstractMessage import AbstractMessage
+"""
+Core Contiguous Sequential Pattern (CSP) inference implementation.
 
+Re-implements the Contiguous Sequential Pattern algorithm (up to 2nd-level
+recursive CSP for field and message format extraction) proposed in:
+
+    Goo, Young-Hoon, Kyu-Seok Shim, Min-Seob Lee, and Myung-Sup Kim.
+    "Protocol Specification Extraction Based on Contiguous Sequential Pattern Algorithm."
+    IEEE Access 7 (2019): 36057-36074.
+"""
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from dataclasses import dataclass
+from itertools import chain
+from typing import Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+
+import numpy
+
+from nemere.core.message import AbstractMessage
 from nemere.inference.analyzers import Value
-from nemere.inference.segments import MessageSegment, MessageAnalyzer
-from nemere.inference.trackingBIDE import BIDEracker, MessageBIDE, HashableByteSequence
+from nemere.inference.segments import MessageAnalyzer, MessageSegment
+from nemere.inference.trackingBIDE import BIDEracker, HashableByteSequence
+
+OccurrenceMap = Tuple[int, Dict[HashableByteSequence, List[int]]]
+
 
 @dataclass
 class Field:
-    ftype: str
-    values: Dict[bytes, Tuple[int, Dict[HashableByteSequence, List[int]]]]
+    """Inferred static (``SF(v)``) or dynamic (``DF(v)``) field definition."""
 
-    def __init__(self, ftype: str, values: Dict[bytes, Tuple[int, Dict[HashableByteSequence, List[int]]]]):
-        super().__init__()
-        self.ftype = ftype
-        self.values = values
+    ftype: str
+    values: Dict[bytes, OccurrenceMap]
+
 
 class HashableTruncatedByteSequence(HashableByteSequence):
-    def __init__(self, sequence:bytes, ohash:int=None, offset:int=0):
+    """A ``HashableByteSequence`` slice carrying its starting offset in the parent sequence."""
+
+    def __init__(self, sequence: bytes, ohash: Optional[int] = None, offset: int = 0):
         super().__init__(sequence, ohash)
         self._offset = offset
 
     @property
-    def offset(self):
+    def offset(self) -> int:
         return self._offset
 
-class CSP(object):
-    MIN_SUPPORT = .6
 
-    def __init__(self, messages: Sequence[AbstractMessage]):
+class CSP:
+    """Contiguous Sequential Pattern message format inference."""
+
+    MIN_SUPPORT: float = 0.6
+
+    def __init__(self, messages: Sequence[AbstractMessage], min_support: Optional[float] = None):
         self.messages = messages
+        self.min_support = type(self).MIN_SUPPORT if min_support is None else float(min_support)
         self.sequences = [HashableByteSequence(msg.data, hash(msg)) for msg in messages]
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
-    def byGoo(self):
-        """original CSP algorithm for reference (see paper, Algorithm 1)"""
-        L =  defaultdict(lambda: defaultdict(list))  # type: Dict[int, Dict[bytes, List[Tuple[HashableByteSequence,int]]]]
-        # extract all single bytes as starting set
+    def by_goo(self):
+        """Original CSP algorithm for reference (see paper, Algorithm 1)."""
+        levels: Dict[int, Dict[bytes, List[Tuple[HashableByteSequence, int]]]] = defaultdict(
+            lambda: defaultdict(list)
+        )
+        # Extract all single bytes as starting set
         for sequence in self.sequences:
-            for offset, intValue in enumerate(sequence.sequence):
-                byteValue = bytes([intValue])
-                L[1][byteValue].append((sequence,offset))
+            for offset, int_value in enumerate(sequence.sequence):
+                byte_value = bytes([int_value])
+                levels[1][byte_value].append((sequence, offset))
         k = 2
-        while L[k-1]:
-            for candidate in L[k-1].items():
-                support = type(self).calcSupport(candidate)
-                if support < type(self).MIN_SUPPORT:
-                    del L[k-1][candidate[0]]
-                L[k] = type(self).extractCandidates(L[k-1])
+        while levels[k - 1]:
+            for candidate in list(levels[k - 1].items()):
+                support = type(self).calc_support(candidate)
+                if support < self.min_support:
+                    del levels[k - 1][candidate[0]]
+                levels[k] = type(self).extract_candidates(levels[k - 1])
             k += 1
-        SubSeqSet = chain.from_iterable(L.values())  # type: Iterable
-        SubSeqSet = type(self).deleteSubSet(SubSeqSet)  # type: Sequence
-        return SubSeqSet
+        subseq_set: Iterable = chain.from_iterable(levels.values())
+        return type(self).delete_subset(subseq_set)
 
     @staticmethod
-    def calcSupport(candidate: Tuple[bytes, List]) -> int:
-        """:param candidate: may be the ItemsView of a byte value and a list of tuples of (sequence,offset)."""
+    def calc_support(candidate: Tuple[bytes, List]) -> int:
+        """:param candidate: Tuple of a byte value and a list of ``(sequence, offset)`` tuples."""
         raise NotImplementedError()
 
     @staticmethod
-    def extractCandidates(sequences: Dict[bytes, List[Tuple[HashableByteSequence,int]]]) \
-            -> Dict[bytes, List[Tuple[HashableByteSequence,int]]]:
+    def extract_candidates(
+        sequences: Dict[bytes, List[Tuple[HashableByteSequence, int]]],
+    ) -> Dict[bytes, List[Tuple[HashableByteSequence, int]]]:
         """The paper is very vague about this function. It works "according to the Apriori strategy",
         probably AprioriTID."""
         raise NotImplementedError()
 
     @staticmethod
-    def deleteSubSet(SubSeqSet: Iterable) -> Sequence:
+    def delete_subset(subseq_set: Iterable) -> Sequence:
         """Delete all candidates that are subsequences of any other sequence."""
         raise NotImplementedError()
+
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
-    def byBIDEracker(self, sequences: List[HashableByteSequence] = None) \
-            -> Dict[bytes, Tuple[int, Dict[HashableByteSequence, List[int]]]]:
+    def by_bide_tracker(
+        self,
+        sequences: Optional[Sequence[HashableByteSequence]] = None,
+    ) -> Dict[bytes, OccurrenceMap]:
         """
-        first CSP: static fields - SF(v)
+        First CSP pass: static fields - ``SF(v)``.
 
-        More efficient BIDE-based alternative to the original CSP (see #byGoo()).
+        More efficient BIDE-based alternative to the original CSP (see :meth:`by_goo`).
 
         We do not count subsequences per flow (see Equations 3-5 in paper;
         would not work for DHCP, DNS, ...) but for the whole trace.
         """
-        MessageBIDE.MIN_SUPPORT = type(self).MIN_SUPPORT
-        # we use self.messages as FlowSequenceSet and as identical MessageSequenceSet
         if sequences is None:
             sequences = self.sequences
-        bide = BIDEracker(sequences)
-        # BIDE returns all locally frequent values also, which we are not interested in here.
-        return {k: v for k, v in bide.mostFrequent().items() if v[0] > len(sequences) * type(self).MIN_SUPPORT}
+        if not sequences:
+            return {}
 
-    def recursiveCSPbyBIDEracker(self):
+        prev_min_support = BIDEracker.MIN_SUPPORT
+        BIDEracker.MIN_SUPPORT = self.min_support
+        try:
+            # We use self.messages as FlowSequenceSet and as identical MessageSequenceSet
+            bide = BIDEracker(sequences)
+        finally:
+            BIDEracker.MIN_SUPPORT = prev_min_support
+
+        # BIDE returns all locally frequent values also, which we are not interested in here.
+        min_count = len(sequences) * self.min_support
+        return {
+            byte_val: occ
+            for byte_val, occ in bide.most_frequent().items()
+            if occ[0] > min_count
+        }
+
+    def recursive_csp_by_bide_tracker(self) -> List[Field]:
         """
-        recursive CSP for message format inference
-        (see paper, Algorithm 3)
+        Recursive CSP for message format inference (see paper, Algorithm 3).
         """
         logger = logging.getLogger(__name__)
-        # logger.setLevel(logging.DEBUG)
-        # logger.debug("log level DEBUG")
 
-        # needs to hold for each field:
-        #    type, values (multiple ones for non-SF(v)), <-- for additional fields (Algo. 4)
-        #    occurrences (seq/msg, offset) per value     <-- to generate segments afterwards
-        fieldDefinitions = list()  # type: List[Field]
-        # we use self.messages as MessageSequenceSet in byBIDEracker() and for recursion afterwards
-        cspLevel1 = self.byBIDEracker()
-        # (byteValue, occurrences) are the FieldF_i from the paper
-        for byteValue, occurrences in cspLevel1.items():
-            logger.debug(f"check frequent byteValue {byteValue.hex()}")
-            fieldDefinitions.append(Field("SF(v)", {byteValue: occurrences}))
-            posVar = type(self).posVar(occurrences)
+        # Needs to hold for each field:
+        #   type, values (multiple ones for non-SF(v)), <-- for additional fields (Algo. 4)
+        #   occurrences (seq/msg, offset) per value     <-- to generate segments afterwards
+        field_definitions: List[Field] = []
+        # We use self.messages as MessageSequenceSet in by_bide_tracker() and for recursion afterwards
+        csp_level1 = self.by_bide_tracker()
+        # (byte_value, occurrences) are the FieldF_i from the paper
+        for byte_value, occurrences in csp_level1.items():
+            logger.debug("check frequent byte_value %s", byte_value.hex())
+            field_definitions.append(Field("SF(v)", {byte_value: occurrences}))
+            pos_var = type(self).pos_var(occurrences)
             support = type(self).support(occurrences)
-            minOffset = type(self).minOffset(occurrences)
-            maxDepth = type(self).maxDepth(occurrences, len(byteValue))
-            logger.debug(f"posVar {posVar:.1f} | support {support} | minOffset {minOffset} | maxDepth {minOffset}")
-            if posVar <= 200 and support != 1 and maxDepth - minOffset <= 40:
-                messageSequences = self.sequences
-                occSeq = occurrences[1].keys()
+            min_offset = type(self).min_offset(occurrences)
+            max_depth = type(self).max_depth(occurrences, len(byte_value))
+            logger.debug(
+                "pos_var %.1f | support %d | min_offset %d | max_depth %d",
+                pos_var,
+                support,
+                min_offset,
+                max_depth,
+            )
+            if pos_var <= 200 and support != 1 and max_depth - min_offset <= 40:
+                message_sequences: Sequence[HashableByteSequence] = self.sequences
+                occ_seq = occurrences[1].keys()
                 while True:
-                    # remove the messages that contain occurrences of byteValue
-                    messageSequences = type(self).removeSequences(messageSequences, occSeq)
-                    messageSequences = type(self).truncateSequences(messageSequences, minOffset, maxDepth)
-                    logger.debug(f"recurse CSP for {len(messageSequences)} sequences remaining")
-                    cspLevelN = self.byBIDEracker(messageSequences)
-                    if not cspLevelN:
+                    # Remove the messages that contain occurrences of byte_value
+                    message_sequences = type(self).remove_sequences(message_sequences, occ_seq)
+                    message_sequences = type(self).truncate_sequences(
+                        message_sequences, min_offset, max_depth
+                    )
+                    logger.debug("recurse CSP for %d sequences remaining", len(message_sequences))
+                    csp_level_n = self.by_bide_tracker(message_sequences)
+                    if not csp_level_n:
                         break
-                    maxSupport = max([occ[0] for bv, occ in cspLevelN.items()])
-                    newValueOcc = [bvocc for bvocc in cspLevelN.items() if bvocc[1][0] == maxSupport][0]
-                    if newValueOcc[0] in fieldDefinitions[-1].values:
-                        fieldDefinitions[-1].values[newValueOcc[0]][1].update(newValueOcc[1][1])
-                        fieldDefinitions[-1].values[newValueOcc[0]][0] += newValueOcc[1][0]
-                        logger.info(f"collision: duplicate value {newValueOcc[0].hex()}")
-                    fieldDefinitions[-1].values[newValueOcc[0]] = newValueOcc[1]
-                    occSeq = newValueOcc[1][1].keys()
-                    logger.debug(f"added occurrences for {newValueOcc[0].hex()}")
-                fieldDefinitions[-1].ftype = "DF(v)"
-        return fieldDefinitions
+                    max_support = max(occ[0] for occ in csp_level_n.values())
+                    new_value_occ = next(
+                        bv_occ for bv_occ in csp_level_n.items() if bv_occ[1][0] == max_support
+                    )
+                    new_val, (new_count, new_occ_map) = new_value_occ
+                    if new_val in field_definitions[-1].values:
+                        existing_count, existing_occ_map = field_definitions[-1].values[new_val]
+                        existing_occ_map.update(new_occ_map)
+                        field_definitions[-1].values[new_val] = (
+                            existing_count + new_count,
+                            existing_occ_map,
+                        )
+                        logger.info("collision: duplicate value %s", new_val.hex())
+                    else:
+                        field_definitions[-1].values[new_val] = new_value_occ[1]
+                    occ_seq = new_occ_map.keys()
+                    logger.debug("added occurrences for %s", new_val.hex())
+                field_definitions[-1].ftype = "DF(v)"
+        return field_definitions
 
     @staticmethod
-    def posVar(occurrences: Tuple[int, Dict[HashableByteSequence, List[int]]]):
-        """Calculate the position variance of all occurrences for the field implicitly described by the occurrences."""
-        return numpy.var([o for m, o in CSP.iterateOccurrences(occurrences)])
+    def pos_var(occurrences: OccurrenceMap) -> float:
+        """Calculate the position variance of all occurrences for the field implicitly described."""
+        return float(numpy.var([offset for _msg, offset in CSP.iterate_occurrences(occurrences)]))
 
     @staticmethod
-    def support(occurrences: Tuple[int, Dict[HashableByteSequence, List[int]]]):
+    def support(occurrences: OccurrenceMap) -> int:
         """Calculate the support for the field implicitly described by the occurrences."""
         return occurrences[0]
 
     @staticmethod
-    def minOffset(occurrences: Tuple[int, Dict[HashableByteSequence, List[int]]]):
+    def min_offset(occurrences: OccurrenceMap) -> int:
         """Calculate the minimum offset for the field implicitly described by the occurrences."""
-        return min(o for m, o in CSP.iterateOccurrences(occurrences))
+        return min(offset for _msg, offset in CSP.iterate_occurrences(occurrences))
 
     @staticmethod
-    def maxDepth(occurrences: Tuple[int, Dict[HashableByteSequence, List[int]]], length: int):
-        """Calculate the maximum of offset + length for the field implicitly described by the occurrences."""
-        return max(o for m, o in CSP.iterateOccurrences(occurrences)) + length
+    def max_depth(occurrences: OccurrenceMap, length: int) -> int:
+        """Calculate the maximum of ``offset + length`` for the field implicitly described."""
+        return max(offset for _msg, offset in CSP.iterate_occurrences(occurrences)) + length
 
     @staticmethod
-    def removeSequences(byteSeq: Iterable[HashableByteSequence],
-                       filterList: Iterable[HashableByteSequence]):
+    def remove_sequences(
+        byte_seq: Iterable[HashableByteSequence],
+        filter_list: Iterable[HashableByteSequence],
+    ) -> List[HashableByteSequence]:
         """
-        To extract the filterList from occurrences:
-        >>> occurrences = (1, {HashableByteSequence(b"a"): [1]})  # type: Tuple[int, Dict[HashableByteSequence, List[int]]]
-        >>> occurrences[1].keys()
+        Return a list of sequences in ``byte_seq`` excluding those present in ``filter_list``.
 
-        :return: A copy of the list of sequences in byteSeq without those contained in the given occurrences.
+        >>> s1 = HashableByteSequence(b"abc", 1)
+        >>> s2 = HashableByteSequence(b"def", 2)
+        >>> occurrences = (1, {s1: [0]})
+        >>> [s.sequence for s in CSP.remove_sequences([s1, s2], occurrences[1].keys())]
+        [b'def']
         """
-        return [seq for seq in byteSeq if seq not in filterList]
+        filter_set = set(filter_list)
+        return [seq for seq in byte_seq if seq not in filter_set]
 
     @staticmethod
-    def truncateSequences(byteSeq: Iterable[HashableByteSequence], offset: int, depth: int):
-        """:return: A copy of the list of sequences in byteSeq without those contained in the given occurrences."""
+    def truncate_sequences(
+        byte_seq: Iterable[HashableByteSequence],
+        offset: int,
+        depth: int,
+    ) -> List[HashableTruncatedByteSequence]:
+        """
+        Return a list of ``HashableTruncatedByteSequence`` slices ``[offset:depth]`` preserving hashes.
+
+        >>> s1 = HashableByteSequence(b"abcdef", 1)
+        >>> truncated = CSP.truncate_sequences([s1], 1, 4)
+        >>> [(t.sequence, t.offset) for t in truncated]
+        [(b'bcd', 1)]
+        """
         return [
             HashableTruncatedByteSequence(
                 seq.sequence[offset:depth],
-                # hash((hash(seq),offset,depth)),
                 hash(seq),
-                offset + seq.offset if isinstance(seq, HashableTruncatedByteSequence) else offset
+                offset + seq.offset if isinstance(seq, HashableTruncatedByteSequence) else offset,
             )
-            for seq in byteSeq]
+            for seq in byte_seq
+        ]
 
     @staticmethod
-    def iterateOccurrences(occurrences: Tuple[int, Dict[HashableByteSequence, List[int]]]):
+    def iterate_occurrences(
+        occurrences: OccurrenceMap,
+    ) -> Iterator[Tuple[HashableByteSequence, int]]:
+        """Yield ``(sequence, offset)`` pairs for every recorded occurrence."""
         for msg, offsets in occurrences[1].items():
-            for o in offsets:
-                yield msg, o
+            for offset in offsets:
+                yield msg, offset
 
-    def fieldDefinitions2segments(self, fieldDefinitions: List[Field]):
+    def field_definitions_to_segments(
+        self,
+        field_definitions: Sequence[Field],
+    ) -> List[List[MessageSegment]]:
+        """Convert inferred ``Field`` definitions into per-message ``MessageSegment`` lists."""
         logger = logging.getLogger(__name__)
-        # logger.setLevel(logging.DEBUG)
 
-        offSets = defaultdict(set)
-        fieldLookup = dict()  # type: Dict[Tuple, Field]
-        for field in fieldDefinitions:
-            # values: Dict[bytes, Tuple[int, Dict[HashableByteSequence, List[int]]]]
-            for bv, occurences in field.values.items():
-                length = len(bv)
-                for msg, offset in type(self).iterateOccurrences(occurences):
-                    offSets[msg].add(offset)
-                    offSets[msg].add(offset+length)
-                    if (msg, offset) in fieldLookup:
-                        logger.debug(f"Field definition of offset {offset} in message {msg} collides:\n"
-                                     f"  {fieldLookup[(msg, offset)].ftype} vs. {field.ftype}")
-                    fieldLookup[(msg, offset)] = field
-        offLists = {msg: sorted(os) for msg, os in offSets.items()}
+        off_sets: Dict[HashableByteSequence, set] = defaultdict(set)
+        field_lookup: Dict[Tuple[HashableByteSequence, int], Field] = {}
+        for field in field_definitions:
+            for byte_val, occurrences in field.values.items():
+                length = len(byte_val)
+                for msg, offset in type(self).iterate_occurrences(occurrences):
+                    off_sets[msg].add(offset)
+                    off_sets[msg].add(offset + length)
+                    if (msg, offset) in field_lookup:
+                        logger.debug(
+                            "Field definition of offset %d in message %s collides:\n  %s vs. %s",
+                            offset,
+                            msg,
+                            field_lookup[(msg, offset)].ftype,
+                            field.ftype,
+                        )
+                    field_lookup[(msg, offset)] = field
+        off_lists = {msg: sorted(offsets) for msg, offsets in off_sets.items()}
 
-        # make segments from offset lists
-        segList = list()
+        # Build segments from boundary offset lists
+        seg_list: List[List[MessageSegment]] = []
         for msg in self.messages:
-            boundaryList = offLists[msg] if msg in offLists else []
-            # add start and end of message if not already contained in offsets
-            if len(boundaryList) == 0 or boundaryList[0] != 0:
-                boundaryList = [0] + boundaryList
-            if boundaryList[-1] != len(msg.data):
-                boundaryList += [len(msg.data)]
+            if not msg.data:
+                seg_list.append([])
+                continue
 
-            analyzer = MessageAnalyzer.findExistingAnalysis(Value, MessageAnalyzer.U_BYTE, msg)
-            segList.append([
-                # type mix should be okay due to our hack of __eq__ and __hash__ in HashableByteSequence
-                MessageSegment(analyzer, start, end - start)
-                # TypedSegment(analyzer, start, end-start,
-                #              fieldLookup[(msg, start)].ftype if (msg, start) in fieldLookup else unknown)
-                for start, end in zip(boundaryList[:-1], boundaryList[1:])
-            ])
-        return segList
+            msg_len = len(msg.data)
+            raw_boundaries = off_lists[msg] if msg in off_lists else []
+            boundary_list = [b for b in raw_boundaries if 0 <= b <= msg_len]
+            # Add start and end of message if not already contained in offsets
+            if not boundary_list or boundary_list[0] != 0:
+                boundary_list = [0] + boundary_list
+            if boundary_list[-1] != msg_len:
+                boundary_list = boundary_list + [msg_len]
+
+            analyzer = MessageAnalyzer.find_existing_analysis(Value, MessageAnalyzer.U_BYTE, msg)
+            seg_list.append(
+                [
+                    MessageSegment(analyzer, start, end - start)
+                    for start, end in zip(boundary_list[:-1], boundary_list[1:])
+                    if end > start
+                ]
+            )
+        return seg_list
