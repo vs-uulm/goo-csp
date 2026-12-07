@@ -135,6 +135,30 @@ class TestCspBatchScriptsE2E:
         assert "Planned Execution Matrix:" in res.stdout
         assert "Dry run complete" in res.stdout
 
+    def test_eval_csp_fms_dry_run_iterate_precedence(self, tmp_path):
+        """Test ``eval-csp-fms.sh`` banner matches ``-s`` precedence when both support vars are set."""
+        cfg = tmp_path / "both-support.env"
+        cfg.write_text(
+            'DESCRIPTION="Test iterate precedence"\n'
+            "ITERATE_MIN_SUPPORT=1\n"
+            "MIN_SUPPORT=0.5\n"
+            f"input=( {TRACE_NTP_100} )\n",
+            encoding="utf-8",
+        )
+        batch_script = REPO_ROOT / "batch" / "eval-csp-fms.sh"
+        res = subprocess.run(
+            ["bash", str(batch_script), "--dry-run", "-c", str(cfg)],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+        assert "Iterate Min Support: yes (0.3..0.9)" in res.stdout
+        assert "Min Support        :" not in res.stdout
+        assert " -s " in res.stdout
+        assert "--min-support" not in res.stdout
+
     def test_eval_csp_ftr_dry_run(self):
         """Test ``batch/eval-csp-ftr.sh --dry-run``."""
         batch_script = REPO_ROOT / "batch" / "eval-csp-ftr.sh"

@@ -97,6 +97,69 @@ class TestCSPInference:
                 assert prev_seg.length > 0
             assert b"".join(seg.bytes for seg in segs) == msg.data
 
+    def test_iterate_occurrences_adds_truncated_sequence_offset(self):
+        s_plain = HashableByteSequence(b"\x01\x02\xaa\x03", 10)
+        s_trunc = HashableTruncatedByteSequence(b"\xbb\x03", 20, offset=2)
+        occ = (2, {s_plain: [2], s_trunc: [0]})
+
+        assert list(CSP.iterate_occurrences(occ)) == [(s_plain, 2), (s_trunc, 2)]
+        assert CSP.min_offset(occ) == 2
+        assert CSP.max_depth(occ, length=1) == 3
+        assert CSP.pos_var(occ) == pytest.approx(0.0)
+
+    def test_recursive_csp_non_zero_offset_multi_iteration_and_segment_boundaries(self):
+        # Byte at offset 2 takes three frequent values across 7 messages:
+        # 0xaa (3 msgs, level 1), 0xbb (2 msgs, recursion iter 1), 0xcc (2 msgs, recursion iter 2).
+        messages = _make_messages(
+            [
+                b"\x01\x02\xaa\x10\x20",
+                b"\x03\x04\xaa\x30\x40",
+                b"\x05\x06\xaa\x50\x60",
+                b"\x07\x08\xbb\x70\x80",
+                b"\x09\x0a\xbb\x90\xa0",
+                b"\x0b\x0c\xcc\xb0\xc0",
+                b"\x0d\x0e\xcc\xd0\xe0",
+            ]
+        )
+        co_se_pa = CSP(messages, min_support=0.4)
+        fields = co_se_pa.recursive_csp_by_bide_tracker()
+
+        assert len(fields) == 1
+        field = fields[0]
+        assert field.ftype == "DF(v)"
+        assert set(field.values.keys()) == {b"\xaa", b"\xbb", b"\xcc"}
+
+        segmented = co_se_pa.field_definitions_to_segments(fields)
+        for msg, segs in zip(messages, segmented):
+            assert [(seg.offset, seg.length) for seg in segs] == [(0, 2), (2, 1), (3, 2)]
+            assert segs[1].bytes == msg.data[2:3]
+
+    def test_recursive_csp_keeps_sf_when_all_messages_match_or_no_recursive_values_found(self):
+        # 0x1122 appears in all 5 messages (support 5/5 -> no recursion -> SF(v));
+        # separated by a unique byte at offset 2, 0xaa appears in 3/5 messages at offset 3
+        # while the remaining 2 messages have distinct bytes (0xbb, 0xcc) that do not meet
+        # min_support=0.55 (no recursive values found -> remains SF(v)).
+        messages = _make_messages(
+            [
+                b"\x11\x22\x01\xaa\x10",
+                b"\x11\x22\x02\xaa\x20",
+                b"\x11\x22\x03\xaa\x30",
+                b"\x11\x22\x04\xbb\x40",
+                b"\x11\x22\x05\xcc\x50",
+            ]
+        )
+        co_se_pa = CSP(messages, min_support=0.55)
+        fields = co_se_pa.recursive_csp_by_bide_tracker()
+
+        by_key = {next(iter(f.values)): f for f in fields}
+        assert b"\x11\x22" in by_key
+        assert b"\xaa" in by_key
+        assert by_key[b"\x11\x22"].ftype == "SF(v)"
+        assert by_key[b"\xaa"].ftype == "SF(v)"
+        for field in fields:
+            assert len(field.values) == 1
+            assert field.ftype == "SF(v)"
+
     def test_field_definitions_to_segments_handles_unmatched_and_empty_messages(self):
         messages = _make_messages([b"\x01\x02\x03\x04", b""])
         co_se_pa = CSP(messages)

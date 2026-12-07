@@ -152,21 +152,24 @@ class CSP:
             min_offset = type(self).min_offset(occurrences)
             max_depth = type(self).max_depth(occurrences, len(byte_value))
             logger.debug(
-                "pos_var %.1f | support %d | min_offset %d | max_depth %d",
+                "pos_var %.1f | support %d (%d/%d msgs) | min_offset %d | max_depth %d",
                 pos_var,
                 support,
+                len(occurrences[1]),
+                len(self.sequences),
                 min_offset,
                 max_depth,
             )
-            if pos_var <= 200 and support != 1 and max_depth - min_offset <= 40:
-                message_sequences: Sequence[HashableByteSequence] = self.sequences
-                occ_seq = occurrences[1].keys()
-                while True:
-                    # Remove the messages that contain occurrences of byte_value
-                    message_sequences = type(self).remove_sequences(message_sequences, occ_seq)
-                    message_sequences = type(self).truncate_sequences(
-                        message_sequences, min_offset, max_depth
-                    )
+            if pos_var <= 200 and len(occurrences[1]) < len(self.sequences) and max_depth - min_offset <= 40:
+                # Remove messages already matched at level 1 and slice the remaining
+                # messages to the candidate field window once before iterating.
+                message_sequences: Sequence[HashableByteSequence] = type(self).remove_sequences(
+                    self.sequences, occurrences[1].keys()
+                )
+                message_sequences = type(self).truncate_sequences(
+                    message_sequences, min_offset, max_depth
+                )
+                while message_sequences:
                     logger.debug("recurse CSP for %d sequences remaining", len(message_sequences))
                     csp_level_n = self.by_bide_tracker(message_sequences)
                     if not csp_level_n:
@@ -178,17 +181,21 @@ class CSP:
                     new_val, (new_count, new_occ_map) = new_value_occ
                     if new_val in field_definitions[-1].values:
                         existing_count, existing_occ_map = field_definitions[-1].values[new_val]
-                        existing_occ_map.update(new_occ_map)
+                        merged_occ_map = dict(existing_occ_map)
+                        merged_occ_map.update(new_occ_map)
                         field_definitions[-1].values[new_val] = (
                             existing_count + new_count,
-                            existing_occ_map,
+                            merged_occ_map,
                         )
                         logger.info("collision: duplicate value %s", new_val.hex())
                     else:
                         field_definitions[-1].values[new_val] = new_value_occ[1]
-                    occ_seq = new_occ_map.keys()
+                    message_sequences = type(self).remove_sequences(
+                        message_sequences, new_occ_map.keys()
+                    )
                     logger.debug("added occurrences for %s", new_val.hex())
-                field_definitions[-1].ftype = "DF(v)"
+                if len(field_definitions[-1].values) > 1:
+                    field_definitions[-1].ftype = "DF(v)"
         return field_definitions
 
     @staticmethod
@@ -257,10 +264,21 @@ class CSP:
     def iterate_occurrences(
         occurrences: OccurrenceMap,
     ) -> Iterator[Tuple[HashableByteSequence, int]]:
-        """Yield ``(sequence, offset)`` pairs for every recorded occurrence."""
+        """
+        Yield ``(sequence, offset)`` pairs for every recorded occurrence.
+
+        For ``HashableTruncatedByteSequence`` keys, the parent sequence's starting
+        ``offset`` is added to each local slice offset so yielded offsets are always
+        relative to the original message.
+
+        >>> s = HashableTruncatedByteSequence(b"cd", 1, offset=2)
+        >>> [off for _seq, off in CSP.iterate_occurrences((1, {s: [0, 1]}))]
+        [2, 3]
+        """
         for msg, offsets in occurrences[1].items():
+            base_offset = msg.offset if isinstance(msg, HashableTruncatedByteSequence) else 0
             for offset in offsets:
-                yield msg, offset
+                yield msg, base_offset + offset
 
     def field_definitions_to_segments(
         self,

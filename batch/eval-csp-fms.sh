@@ -16,8 +16,11 @@ total_runs=${#input[@]}
 init_output_dir "${prefix}" "csp*-${kind}-*" "${seq_base}" "${kind}"
 
 extras=()
-[ "${ITERATE_MIN_SUPPORT:-0}" = "1" ] && extras+=( "Iterate Min Support: yes (0.3..0.9)" )
-[ -n "${MIN_SUPPORT:-}" ] && extras+=( "Min Support        : ${MIN_SUPPORT}" )
+if [ "${ITERATE_MIN_SUPPORT:-0}" = "1" ]; then
+  extras+=( "Iterate Min Support: yes (0.3..0.9)" )
+elif [ -n "${MIN_SUPPORT:-}" ]; then
+  extras+=( "Min Support        : ${MIN_SUPPORT}" )
+fi
 print_banner "${extras[@]}"
 
 build_eval_cmd() {
@@ -75,10 +78,13 @@ for fn in "${input[@]}"; do
   header="=== CSP FMS Evaluation Run ===
 Trace:       ${fn}
 Layer:       ${layer:-default (top)}"
-  [ "${ITERATE_MIN_SUPPORT:-0}" = "1" ] && header="${header}
+  if [ "${ITERATE_MIN_SUPPORT:-0}" = "1" ]; then
+    header="${header}
 MinSupport:  iterate (0.3..0.9)"
-  [ -n "${MIN_SUPPORT:-}" ] && header="${header}
+  elif [ -n "${MIN_SUPPORT:-}" ]; then
+    header="${header}
 MinSupport:  ${MIN_SUPPORT}"
+  fi
 
   execute_step "${log_file}" "${fn} [log: ${log_file}]" "${header}" "${cmd[@]}"
 done
