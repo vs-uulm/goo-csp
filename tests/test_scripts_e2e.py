@@ -222,6 +222,71 @@ class TestCspBatchScriptsE2E:
         assert res.returncode == 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
         assert "Planned Execution Matrix:" in res.stdout
         assert "Dry run complete" in res.stdout
+        assert "--by-goo" not in res.stdout
+        assert "--additional-fields" not in res.stdout
+
+    def test_eval_csp_fms_and_ftr_dry_run_goo_config(self):
+        """Test ``woot2018-maxdiff-all-goo.env`` passes Goo et al. CLI flags in FMS and FTR runners."""
+        config_path = "batch/configs/woot2018-maxdiff-all-goo.env"
+        for script_name in ("eval-csp-fms.sh", "eval-csp-ftr.sh"):
+            batch_script = REPO_ROOT / "batch" / script_name
+            res = subprocess.run(
+                ["bash", str(batch_script), "--dry-run", "-c", config_path],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert res.returncode == 0, f"{script_name} STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}"
+            assert "Miner              : Algorithm 1 (--by-goo)" in res.stdout
+            assert "Additional Fields  : enabled (2nd CSP + Algorithm 4)" in res.stdout
+            assert "GAP Var Threshold  : 5000" in res.stdout
+            assert "DF Max-Len Thresh  : 25" in res.stdout
+            assert "Total Runs         : 10" in res.stdout
+            assert "--min-support 0.6" in res.stdout
+            assert "--by-goo" in res.stdout
+            assert "--additional-fields" in res.stdout
+            assert "--gap-var-threshold 5000" in res.stdout
+            assert "--df-max-len-threshold 25" in res.stdout
+
+    def test_eval_csp_batch_individual_goo_and_alg4_flags(self, tmp_path):
+        """Test ``BY_GOO`` and ``ADDITIONAL_FIELDS`` can be toggled independently in ``.env`` files."""
+        cfg_goo = tmp_path / "goo-only.env"
+        cfg_goo.write_text(
+            'DESCRIPTION="Goo only"\n'
+            "BY_GOO=1\n"
+            f"input=( {TRACE_NTP_100} )\n",
+            encoding="utf-8",
+        )
+        cfg_alg4 = tmp_path / "alg4-only.env"
+        cfg_alg4.write_text(
+            'DESCRIPTION="Additional fields only"\n'
+            "ADDITIONAL_FIELDS=1\n"
+            f"input=( {TRACE_NTP_100} )\n",
+            encoding="utf-8",
+        )
+        fms_script = REPO_ROOT / "batch" / "eval-csp-fms.sh"
+        res_goo = subprocess.run(
+            ["bash", str(fms_script), "--dry-run", "-c", str(cfg_goo)],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert res_goo.returncode == 0, f"STDOUT:\n{res_goo.stdout}\nSTDERR:\n{res_goo.stderr}"
+        assert "--by-goo" in res_goo.stdout
+        assert "--additional-fields" not in res_goo.stdout
+
+        res_alg4 = subprocess.run(
+            ["bash", str(fms_script), "--dry-run", "-c", str(cfg_alg4)],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert res_alg4.returncode == 0, f"STDOUT:\n{res_alg4.stdout}\nSTDERR:\n{res_alg4.stderr}"
+        assert "--by-goo" not in res_alg4.stdout
+        assert "--additional-fields" in res_alg4.stdout
 
     def test_report_combining_and_html_overview(self, tmp_path):
         """Test combine-reports.py (nemesys-fms & nemeftr) and batch/report-overview.py."""

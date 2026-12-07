@@ -17,6 +17,10 @@ init_output_dir "${prefix}" "csp*-${kind}-*" "${seq_base}" "${kind}"
 
 extras=()
 [ -n "${MIN_SUPPORT:-}" ] && extras+=( "Min Support        : ${MIN_SUPPORT}" )
+[ "${BY_GOO:-0}" = "1" ] && extras+=( "Miner              : Algorithm 1 (--by-goo)" )
+[ "${ADDITIONAL_FIELDS:-0}" = "1" ] && extras+=( "Additional Fields  : enabled (2nd CSP + Algorithm 4)" )
+[ -n "${GAP_VAR_THRESHOLD:-}" ] && extras+=( "GAP Var Threshold  : ${GAP_VAR_THRESHOLD}" )
+[ -n "${DF_MAX_LEN_THRESHOLD:-}" ] && extras+=( "DF Max-Len Thresh  : ${DF_MAX_LEN_THRESHOLD}" )
 [ -n "${SENSITIVITY:-}" ] && extras+=( "Sensitivity (S)    : ${SENSITIVITY}" )
 [ "${WITH_PLOTS:-0}" = "1" ] && extras+=( "Plots              : enabled" )
 print_banner "${extras[@]}"
@@ -28,6 +32,10 @@ build_eval_cmd() {
 
   cmd=( uv run scripts/csp_eval.py -f )
   [ -n "${MIN_SUPPORT:-}" ] && cmd+=( --min-support "${MIN_SUPPORT}" )
+  [ "${BY_GOO:-0}" = "1" ] && cmd+=( --by-goo )
+  [ "${ADDITIONAL_FIELDS:-0}" = "1" ] && cmd+=( --additional-fields )
+  [ -n "${GAP_VAR_THRESHOLD:-}" ] && cmd+=( --gap-var-threshold "${GAP_VAR_THRESHOLD}" )
+  [ -n "${DF_MAX_LEN_THRESHOLD:-}" ] && cmd+=( --df-max-len-threshold "${DF_MAX_LEN_THRESHOLD}" )
   [ -n "${SENSITIVITY:-}" ] && cmd+=( --sensitivity "${SENSITIVITY}" )
   [ "${WITH_PLOTS:-0}" = "1" ] && cmd+=( -p )
   [ -n "${layer}" ] && cmd+=( ${layer} )
@@ -76,6 +84,14 @@ Trace:       ${fn}
 Layer:       ${layer:-default (top)}"
   [ -n "${MIN_SUPPORT:-}" ] && header="${header}
 MinSupport:  ${MIN_SUPPORT}"
+  [ "${BY_GOO:-0}" = "1" ] && header="${header}
+ByGoo:       enabled"
+  [ "${ADDITIONAL_FIELDS:-0}" = "1" ] && header="${header}
+AddFields:   enabled"
+  [ -n "${GAP_VAR_THRESHOLD:-}" ] && header="${header}
+GapVarThr:   ${GAP_VAR_THRESHOLD}"
+  [ -n "${DF_MAX_LEN_THRESHOLD:-}" ] && header="${header}
+DfMaxLenThr: ${DF_MAX_LEN_THRESHOLD}"
   [ -n "${SENSITIVITY:-}" ] && header="${header}
 Sensitivity: ${SENSITIVITY}"
 

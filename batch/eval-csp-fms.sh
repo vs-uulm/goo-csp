@@ -21,6 +21,10 @@ if [ "${ITERATE_MIN_SUPPORT:-0}" = "1" ]; then
 elif [ -n "${MIN_SUPPORT:-}" ]; then
   extras+=( "Min Support        : ${MIN_SUPPORT}" )
 fi
+[ "${BY_GOO:-0}" = "1" ] && extras+=( "Miner              : Algorithm 1 (--by-goo)" )
+[ "${ADDITIONAL_FIELDS:-0}" = "1" ] && extras+=( "Additional Fields  : enabled (2nd CSP + Algorithm 4)" )
+[ -n "${GAP_VAR_THRESHOLD:-}" ] && extras+=( "GAP Var Threshold  : ${GAP_VAR_THRESHOLD}" )
+[ -n "${DF_MAX_LEN_THRESHOLD:-}" ] && extras+=( "DF Max-Len Thresh  : ${DF_MAX_LEN_THRESHOLD}" )
 print_banner "${extras[@]}"
 
 build_eval_cmd() {
@@ -34,6 +38,10 @@ build_eval_cmd() {
   elif [ -n "${MIN_SUPPORT:-}" ]; then
     cmd+=( --min-support "${MIN_SUPPORT}" )
   fi
+  [ "${BY_GOO:-0}" = "1" ] && cmd+=( --by-goo )
+  [ "${ADDITIONAL_FIELDS:-0}" = "1" ] && cmd+=( --additional-fields )
+  [ -n "${GAP_VAR_THRESHOLD:-}" ] && cmd+=( --gap-var-threshold "${GAP_VAR_THRESHOLD}" )
+  [ -n "${DF_MAX_LEN_THRESHOLD:-}" ] && cmd+=( --df-max-len-threshold "${DF_MAX_LEN_THRESHOLD}" )
   [ -n "${layer}" ] && cmd+=( ${layer} )
   cmd+=( -o "${out_dir}" "${fn}" )
 }
@@ -85,6 +93,14 @@ MinSupport:  iterate (0.3..0.9)"
     header="${header}
 MinSupport:  ${MIN_SUPPORT}"
   fi
+  [ "${BY_GOO:-0}" = "1" ] && header="${header}
+ByGoo:       enabled"
+  [ "${ADDITIONAL_FIELDS:-0}" = "1" ] && header="${header}
+AddFields:   enabled"
+  [ -n "${GAP_VAR_THRESHOLD:-}" ] && header="${header}
+GapVarThr:   ${GAP_VAR_THRESHOLD}"
+  [ -n "${DF_MAX_LEN_THRESHOLD:-}" ] && header="${header}
+DfMaxLenThr: ${DF_MAX_LEN_THRESHOLD}"
 
   execute_step "${log_file}" "${fn} [log: ${log_file}]" "${header}" "${cmd[@]}"
 done

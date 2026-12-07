@@ -15,6 +15,7 @@ batch/eval-csp-fms.sh
 batch/eval-csp-fms.sh batch/configs/woot2018-maxdiff100.env
 batch/eval-csp-fms.sh batch/configs/woot2018-maxdiff1000.env
 batch/eval-csp-fms.sh batch/configs/woot2018-maxdiff-all.env
+batch/eval-csp-fms.sh batch/configs/woot2018-maxdiff-all-goo.env
 batch/eval-csp-fms.sh batch/configs/set2025-maxdiff100.env
 batch/eval-csp-fms.sh batch/configs/test-ntp-single.env
 
@@ -32,6 +33,7 @@ batch/eval-csp-ftr.sh
 
 # Or specify a specific experiment configuration:
 batch/eval-csp-ftr.sh batch/configs/woot2018-maxdiff100.env
+batch/eval-csp-ftr.sh batch/configs/woot2018-maxdiff-all-goo.env
 batch/eval-csp-ftr.sh batch/configs/test-ntp-single.env
 
 # Preview execution matrix without executing (dry-run):
@@ -45,12 +47,28 @@ batch/eval-csp-ftr.sh -n batch/configs/woot2018-maxdiff100.env
 - `-c <FILE>`, `--config <FILE>`: Path to `.env` configuration file.
 - `-h`, `--help`: Display usage information and list available `.env` profiles.
 
+## Configuration Variables (`.env`)
+
+Configuration files in `batch/configs/` are sourced by the batch runners and support:
+
+- `input=( ... )` (required): Array of input PCAP/PCAPNG trace paths.
+- `DESCRIPTION="..."`: Human-readable experiment description printed in banners and `--help`.
+- `BY_GOO=1`: Pass `--by-goo` to `scripts/csp_eval.py` (Goo et al. Algorithm 1 miner instead of `BIDEracker`).
+- `ADDITIONAL_FIELDS=1`: Pass `--additional-fields` to `scripts/csp_eval.py` (2nd-level CSP + Algorithm 4 additional field extraction).
+- `GAP_VAR_THRESHOLD=<float>`: Pass `--gap-var-threshold` (Algorithm 4 `Threshold_1`, default `5000`).
+- `DF_MAX_LEN_THRESHOLD=<int>`: Pass `--df-max-len-threshold` (Algorithm 4 `Threshold_2`, default `25`).
+- `MIN_SUPPORT=<float>`: Pass `--min-support` (default `0.6`).
+- `ITERATE_MIN_SUPPORT=1` (FMS only): Pass `-s` to iterate `min_support` across `0.3..0.9` (takes precedence over `MIN_SUPPORT`).
+- `SENSITIVITY=<float>` (FTR only): Pass `--sensitivity` for DBSCAN clustering.
+- `WITH_PLOTS=1` (FTR only): Pass `-p` to generate FTR distance topology plots.
+
 ## Available Configurations (`batch/configs/`)
 
 - [`default.env`](configs/default.env): Baseline evaluation run on WOOT maxdiff-100 traces.
 - [`woot2018-maxdiff100.env`](configs/woot2018-maxdiff100.env): WOOT 2018 evaluation on maxdiff-100 traces.
 - [`woot2018-maxdiff1000.env`](configs/woot2018-maxdiff1000.env): WOOT 2018 evaluation on maxdiff-1000 traces.
 - [`woot2018-maxdiff-all.env`](configs/woot2018-maxdiff-all.env): WOOT 2018 evaluation on all maxdiff traces (`*-100` and `*-1000`).
+- [`woot2018-maxdiff-all-goo.env`](configs/woot2018-maxdiff-all-goo.env): WOOT 2018 evaluation on all maxdiff traces using the closest Goo et al. (2019) configuration (`--by-goo`, `--additional-fields`, `Threshold_1=5000`, `Threshold_2=25`, `Min_Supp=0.6`).
 - [`set2025-maxdiff100.env`](configs/set2025-maxdiff100.env): 2025 dataset evaluation on `-100` traces (`.pcap` and `.pcapng`).
 - [`set2025-maxdiff1000.env`](configs/set2025-maxdiff1000.env): 2025 dataset evaluation on `-1000` traces.
 - [`test-ntp-single.env`](configs/test-ntp-single.env): Fast single-trace test configuration.
